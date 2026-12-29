@@ -1,8 +1,11 @@
+import { createDemo } from './demo.js';
 import { nextRenewal, daysUntil, totals, money, upcoming, projection, addDays, validSubs, monthlyCost } from './core.js';
 
 const $ = (id) => document.getElementById(id);
 const today = () => new Date().toLocaleDateString('en-CA'); // local YYYY-MM-DD
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const isDemo = new URLSearchParams(location.search).get('demo') === '1';
+const demo = isDemo ? createDemo(today()) : null;
 const state = { me: null, subs: [], scan: null, editing: null, pendingDelete: null };
 
 // Auto-escaping template: interpolations are text unless they're another html`` result.
@@ -11,6 +14,7 @@ const show = (v) => (Array.isArray(v) ? v.map(show).join('') : v?.__html !== und
 const html = (strings, ...vals) => ({ __html: strings.reduce((out, s, i) => out + s + (i < vals.length ? show(vals[i]) : ''), '') });
 
 async function api(method, path, data) {
+  if (demo) return demo.request(method, path, data);
   const res = await fetch(path, {
     method,
     headers: data === undefined ? {} : { 'content-type': 'application/json' },
@@ -70,15 +74,15 @@ function heroView(subs, now) {
         ${others.map(([c, m]) => html`<span>plus <b class="tnum">${money(m, c)}</b> a month in ${c}</span>`)}
       </div>
       <div class="hero-actions">
-        <button class="btn btn-outline" type="button" data-action="settings">Get reminders in your calendar</button>
+        ${isDemo ? html`<button class="btn btn-outline" type="button" data-action="scan">Try sample inbox scan</button>` : html`<button class="btn btn-outline" type="button" data-action="settings">Get reminders in your calendar</button>`}
       </div>
     </section>`;
 }
 
 // "Spotify" from a receipt matches "Spotify Premium" you already track.
-function trackedMatch(name) {
+function trackedMatch(name, currency) {
   const n = name.toLowerCase();
-  return state.subs.find((s) => { const t = s.name.toLowerCase(); return t.includes(n) || n.includes(t); });
+  return state.subs.find((s) => { const t = s.name.toLowerCase(); return s.currency === currency && (t.includes(n) || n.includes(t)); });
 }
 
 function reviewView(scan) {
@@ -95,11 +99,12 @@ function reviewView(scan) {
           <form id="review-form">
             <ul class="review-list">
               ${items.map((f, i) => {
-                const existing = trackedMatch(f.name);
+                const existing = trackedMatch(f.name, f.currency);
                 const changed = existing && existing.currency === f.currency && Math.abs(existing.price - f.price) >= 0.01;
                 const ticked = changed || (!existing && f.confidence !== 'low');
+                const disabled = existing && !changed;
                 return html`<li><label>
-                  <input type="checkbox" name="pick" value="${i}" ${{ __html: ticked ? 'checked' : '' }}>
+                  <input type="checkbox" name="pick" value="${i}" ${{ __html: ticked ? 'checked' : '' }} ${{ __html: disabled ? 'disabled' : '' }}>
                   <span class="name">${f.name}</span>
                   <span class="tnum">${money(f.price, f.currency)}${PER[f.cycle]}</span>
                   <span class="evidence">${changed
@@ -226,7 +231,10 @@ function render() {
   }
   $('auth-view').hidden = true;
   $('dash-view').hidden = false;
-  $('foot-email').textContent = state.me.email;
+  $('foot-email').textContent = isDemo ? 'Sample data only' : state.me.email;
+  $('demo-banner').hidden = !isDemo;
+  $('nav-settings').hidden = isDemo;
+  $('nav-scan').textContent = isDemo ? 'Sample scan' : 'Scan inbox';
   const now = today();
   const subs = state.subs.filter((s) => s.id !== state.pendingDelete);
   const view = subs.length
@@ -322,7 +330,7 @@ $('dash').addEventListener('click', async (e) => {
   const action = e.target.closest('[data-action]')?.dataset.action;
   if (action === 'add') openEditor();
   if (action === 'scan') openScan();
-  if (action === 'settings') openSettings();
+  if (action === 'settings' && !isDemo) openSettings();
   if (action === 'edit') openEditor(state.subs.find((s) => s.id === e.target.closest('li').dataset.id));
   if (action === 'dismiss-scan') {
     state.scan = null;
@@ -341,8 +349,8 @@ $('dash').addEventListener('submit', async (e) => {
   const picks = [...new FormData(e.target).getAll('pick')].map((i) => state.scan.found[i]);
   if (!picks.length) return toast('Tick at least one to track.');
   // A ticked price change updates the tracked one; everything else is added.
-  const updates = picks.map((f) => [f, trackedMatch(f.name)]).filter(([f, s]) => s && s.currency === f.currency && Math.abs(s.price - f.price) >= 0.01);
-  const adds = picks.filter((f) => !updates.some(([u]) => u === f));
+  const updates = picks.map((f) => [f, trackedMatch(f.name, f.currency)]).filter(([f, s]) => s && s.currency === f.currency && Math.abs(s.price - f.price) >= 0.01);
+  const adds = picks.filter((f) => !trackedMatch(f.name, f.currency));
   busy($('review-submit'), true);
   try {
     for (const [f, s] of updates) state.subs = await api('PUT', `/api/subs/${s.id}`, { ...s, price: f.price });
@@ -363,6 +371,12 @@ $('nav-scan').addEventListener('click', () => openScan());
 /* ── Scan ───────────────────────────────────────────────────── */
 
 function openScan() {
+  if (demo) {
+    state.scan = demo.sampleScan();
+    render();
+    $('review-title')?.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' });
+    return;
+  }
   $('scan-google').hidden = !state.me.gmail;
   $('imap-title').textContent = state.me.gmail ? 'Or use an app password' : 'Use an app password';
   $('imap-error').textContent = '';
@@ -554,7 +568,7 @@ async function load() {
   render();
 }
 
-const scanResult = new URLSearchParams(location.search).get('scan');
+const scanResult = isDemo ? null : new URLSearchParams(location.search).get('scan');
 if (scanResult) history.replaceState(null, '', '/');
 async function boot() {
   $('boot-view').hidden = false;
@@ -563,6 +577,11 @@ async function boot() {
   $('boot-status').textContent = 'Connecting to Subtrack…';
   $('boot-retry').hidden = true;
   try {
+    if (demo) {
+      state.me = { email: 'Demo account', gmail: false, mail: false };
+      await load();
+      return;
+    }
     state.me = await api('GET', '/api/me');
     await load();
     if (scanResult === 'failed') toast('The Gmail scan didn’t finish. Try again.');

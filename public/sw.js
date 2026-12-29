@@ -1,6 +1,6 @@
 // Cache only public app assets. Never cache API, calendar, or token-bearing URLs.
-const CACHE = 'subtrack-v3';
-const ASSETS = ['/', '/app.js', '/core.js', '/styles.css', '/tokens.css', '/manifest.webmanifest', '/icon.svg', '/icon-180.png', '/icon-192.png', '/icon-512.png', '/privacy.html'];
+const CACHE = 'subtrack-v4';
+const ASSETS = ['/', '/app.js', '/core.js', '/demo.js', '/styles.css', '/tokens.css', '/manifest.webmanifest', '/icon.svg', '/icon-180.png', '/icon-192.png', '/icon-512.png', '/privacy.html'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(
   caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith('subtrack-') && k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())
