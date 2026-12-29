@@ -6,6 +6,10 @@
 
 **Find every subscription hiding in your inbox, see what bills you next, and get an email before it does.**
 
+[Live app](https://subtrack-vbzb.onrender.com/) · [Interactive demo](https://subtrack-vbzb.onrender.com/?demo=1)
+
+The demo works without an account or mailbox. It uses sample subscriptions and a simulated receipt review; all changes are discarded on refresh or exit.
+
 Subtrack reads your receipt emails, works out what you subscribe to, how much it costs and when it renews, and reminds you before each charge or before a free trial turns into a paid one. It's free, open source, and runs entirely on free services.
 
 ![Subtrack dashboard](docs/desktop.jpg)
@@ -124,7 +128,9 @@ There are no npm dependencies. Everything uses Node's standard library, and the 
 npm test
 ```
 
-31 tests on Node's built-in runner. They cover:
+35 tests on Node's built-in runner. They cover:
+- demo data isolation and sample inbox review
+- ungrouped receipt amounts and paid-total selection
 - the IMAP and SMTP conversations, run against fake mail servers
 - the Turso protocol, run against a fake Turso server
 - receipt decoding and amount picking, and month-end and leap-year renewals

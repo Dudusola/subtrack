@@ -7,9 +7,12 @@ const NOISE = /\b(shipped|delivered|delivery|refund(ed)?|password|verify|verific
 const RECURRING = /\b(subscription|renew(al|s|ed)?|membership|plan|monthly|annual|yearly|per month|per year|auto-?pay)\b/i;
 const CODES = 'USD|EUR|GBP|NGN|INR|CAD|AUD|JPY|ZAR|KES|GHS|BRL|MXN';
 const SYMBOLS = { $: 'USD', US$: 'USD', CA$: 'CAD', A$: 'AUD', '€': 'EUR', '£': 'GBP', '₦': 'NGN', '₹': 'INR', '¥': 'JPY' };
-const NUM = '(\\d{1,3}(?:,\\d{3})*(?:\\.\\d{1,2})?|\\d+(?:\\.\\d{1,2})?)';
+const NUM = '((?:\\d{1,3}(?:,\\d{3})+|\\d+)(?:\\.\\d{1,2})?)(?!\\d|[.,]\\d)';
 const AMOUNT = new RegExp(`(US\\$|CA\\$|A\\$|[$€£₦₹¥])\\s?${NUM}|\\b(${CODES})\\s?${NUM}|${NUM}\\s?(${CODES})\\b`, 'g');
-const TOTAL = /\b(total|amount|charged|paid|price|billed|you pay)\b[^0-9]{0,30}$/i;
+// A settled charge is stronger evidence than an amount due, subtotal or listed price.
+const PAID = /\b(?:total (?:charged|paid)|amount (?:charged|paid)|charged|paid|billed|payment of)\b[^0-9]{0,24}$/i;
+const TOTAL = /\b(?:grand total|total|amount due|amount|price|you pay)\b[^0-9]{0,24}$/i;
+const EXCLUDE = /\b(?:subtotal|sub-total|tax|discount|savings|vat)\b[^0-9]{0,24}$/i;
 
 // Full receipts list tax, subtotals and totals; prefer the amount labelled as what was charged.
 export function parseAmount(text) {
@@ -17,9 +20,12 @@ export function parseAmount(text) {
   for (const m of text.matchAll(AMOUNT)) {
     const [currency, num] = m[1] ? [SYMBOLS[m[1]], m[2]] : m[3] ? [m[3], m[4]] : [m[6], m[5]];
     const price = Number(num.replace(/,/g, ''));
-    if (price > 0) found.push({ price, currency, labelled: TOTAL.test(text.slice(Math.max(0, m.index - 40), m.index)) });
+    if (price > 0 && Number.isFinite(price)) {
+      const label = text.slice(Math.max(0, m.index - 40), m.index);
+      found.push({ price, currency, rank: PAID.test(label) ? 3 : EXCLUDE.test(label) ? 0 : TOTAL.test(label) ? 2 : 1 });
+    }
   }
-  const best = found.find((f) => f.labelled) || found[0];
+  const best = found.filter((f) => f.rank > 0).sort((a, b) => b.rank - a.rank)[0];
   return best ? { price: best.price, currency: best.currency } : null;
 }
 
