@@ -314,6 +314,25 @@ $('edit-form').addEventListener('submit', async (e) => {
   }
 });
 
+// A tab can reload before a background request reaches the server. Keep only
+// IDs in tab-scoped storage, tied to the current account; never store demo data.
+function deleteQueue(next) {
+  if (isDemo || !state.me?.email) return [];
+  try {
+    const key = 'subtrack:pending-deletes:' + state.me.email;
+    const ids = JSON.parse(sessionStorage.getItem(key) || '[]');
+    if (next) {
+      const updated = next(Array.isArray(ids) ? ids : []);
+      if (updated.length) sessionStorage.setItem(key, JSON.stringify(updated));
+      else sessionStorage.removeItem(key);
+      return updated;
+    }
+    return Array.isArray(ids) ? ids.filter((id) => typeof id === 'string') : [];
+  } catch { return []; } // Storage may be blocked; normal requests still work.
+}
+function rememberDelete(id) { deleteQueue((ids) => [...new Set([...ids, id])]); }
+function forgetDelete(id) { deleteQueue((ids) => ids.filter((old) => old !== id)); }
+
 // Optimistic delete with Undo. A request already started survives a page reload.
 $('edit-delete').addEventListener('click', () => {
   const id = state.editing;
@@ -322,12 +341,14 @@ $('edit-delete').addEventListener('click', () => {
   $('edit-dialog').close();
   commitPendingDelete();
   state.pendingDelete = id;
+  rememberDelete(id);
   render();
   deleteTimer = setTimeout(() => commitPendingDelete(id), 6000);
   toast(`Deleting ${sub.name}.`, { label: 'Undo', run: () => {
     if (state.pendingDelete !== id) return;
     clearTimeout(deleteTimer);
     state.pendingDelete = null;
+    forgetDelete(id);
     render();
   } });
 });
@@ -341,7 +362,10 @@ function commitPendingDelete(expectedId = state.pendingDelete) {
     const request = api('DELETE', `/api/subs/${id}`, {}).then(() => {
       // Only remove this row: another mutation might have changed the list.
       state.subs = state.subs.filter((s) => s.id !== id);
+      forgetDelete(id);
     }).catch((err) => {
+      // On an active page, restore the row and let the user retry.
+      if (document.visibilityState === 'visible') forgetDelete(id);
       toast(`Couldn’t delete: ${err.message}`);
     }).finally(() => {
       deletingIds.delete(id);
@@ -594,8 +618,18 @@ $('reset-form').addEventListener('submit', async (e) => {
 /* ── Boot ───────────────────────────────────────────────────── */
 
 async function load() {
+  // DELETE is scoped to the account and idempotent, so retrying after a reload
+  // is safe even if the first request already succeeded.
+  let recovered = true;
+  for (const id of deleteQueue()) {
+    try {
+      await api('DELETE', `/api/subs/${encodeURIComponent(id)}`, {});
+      forgetDelete(id);
+    } catch { recovered = false; }
+  }
   [state.subs, state.scan] = await Promise.all([api('GET', '/api/subs'), api('GET', '/api/scan')]);
   render();
+  if (!recovered) toast('An unfinished deletion could not be retried. Refresh or delete it again.');
 }
 
 const scanResult = isDemo ? null : new URLSearchParams(location.search).get('scan');
