@@ -55,3 +55,13 @@ test('projection buckets charges by calendar month', () => {
   const p = projection([{ name: 'A', price: 10, currency: 'USD', cycle: 'monthly', start: '2026-01-31' }, { name: 'B', price: 120, currency: 'USD', cycle: 'yearly', start: '2025-12-02' }], '2026-11-13', 3, 'USD');
   assert.deepEqual(p, [{ month: '2026-11', total: 10 }, { month: '2026-12', total: 130 }, { month: '2027-01', total: 10 }]);
 });
+
+test('matches provider aliases only if the charge details agree', async () => {
+  const { matchTrackedSubscription } = await import('../public/core.js');
+  const sub = { id: 'one', name: 'ChatGPT Plus', price: 20, currency: 'USD', cycle: 'monthly' };
+  const candidate = { name: 'OpenAI', price: 20, currency: 'USD', cycle: 'monthly' };
+  assert.equal(matchTrackedSubscription([sub], candidate), sub);
+  assert.equal(matchTrackedSubscription([sub], { ...candidate, price: 200 }), null);
+  assert.equal(matchTrackedSubscription([sub], { ...candidate, currency: 'NGN' }), null);
+  assert.equal(matchTrackedSubscription([sub], { ...candidate, name: 'ChatGPT Pro' }), null);
+});

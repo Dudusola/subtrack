@@ -22,7 +22,7 @@ test('detects monthly and yearly subscriptions from receipt history', () => {
     mail('Netflix <info@account.netflix.com>', 'Your Netflix receipt', '2026-08-03', 'Payment of $15.49 received'),
     mail('Netflix <info@account.netflix.com>', 'Your Netflix receipt', '2026-09-03', 'Payment of $15.49 received'),
     mail('Netflix <info@account.netflix.com>', 'Payment received', '2026-09-04', 'We charged $15.49'),
-    mail('Netflix <info@account.netflix.com>', 'Your Netflix receipt', '2026-10-03', 'Payment of $17.99 received'),
+    mail('Netflix <info@account.netflix.com>', 'Your Netflix receipt', '2026-10-03', 'Monthly subscription payment of $17.99 received'),
     mail('Namecheap <billing@namecheap.com>', 'Invoice for domain renewal', '2025-12-01', 'Total 12.98 USD, renews annually'),
     mail('Shop <orders@shop.com>', 'Your order has shipped', '2026-10-01', 'Order total $40.00'),
     mail('News <hello@news.com>', 'Weekly newsletter', '2026-10-02', 'Subscription tips $5'),
@@ -53,4 +53,24 @@ test('paid amount outranks a balance due and receipt tax', () => {
   assert.deepEqual(parseAmount('Amount due $100.00 Amount paid $90.00'), { price: 90, currency: 'USD' });
   assert.deepEqual(parseAmount('Subtotal $100.00 Tax $10.00 Total $110.00'), { price: 110, currency: 'USD' });
   assert.equal(parseAmount('Tax $10.00'), null);
+});
+
+test('scheduled ordinary payments are uncertain, not confirmed subscriptions', () => {
+  const found = detect([
+    mail('Wallet <alerts@wallet.example>', 'Payment receipt', '2026-09-01', 'Paid NGN 500'),
+    mail('Wallet <alerts@wallet.example>', 'Payment receipt', '2026-10-01', 'Paid NGN 800'),
+    mail('Wallet <alerts@wallet.example>', 'Payment receipt', '2026-11-01', 'Paid NGN 600'),
+  ]);
+  assert.equal(found.length, 1);
+  assert.equal(found[0].confidence, 'low');
+});
+
+test('labels explicitly identified OpenAI products and keeps distinct plans separate', () => {
+  const found = detect([
+    mail('OpenAI <billing@openai.com>', 'Subscription receipt', '2026-11-01', 'ChatGPT Plus monthly paid $20.00'),
+    mail('OpenAI <billing@openai.com>', 'Subscription receipt', '2026-11-02', 'ChatGPT Pro monthly paid $200.00'),
+  ]);
+  assert.equal(found.length, 2);
+  assert.deepEqual(found.map((f) => f.name).sort(), ['ChatGPT Plus', 'ChatGPT Pro']);
+  assert.ok(found.every((f) => f.confidence === 'medium'));
 });

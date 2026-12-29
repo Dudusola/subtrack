@@ -100,6 +100,10 @@ test('calendar feed is private per token and rotates', async (t) => {
   const path = new URL(me.calendarUrl).pathname;
   const feed = await c('GET', path, undefined, { cookie: '' });
   assert.match(feed.json, /SUMMARY:Netflix renews/);
+  assert.match(feed.json, /TRIGGER:-P3D/);
+  assert.equal((await c('PATCH', '/api/me', { remindDays: 7 })).json.calendarUrl, me.calendarUrl);
+  assert.match((await c('GET', path)).json, /TRIGGER:-P7D/);
+  assert.match((await c('GET', path + '?remind=1')).json, /TRIGGER:-P1D/);
   await c('POST', '/api/me/calendar', {});
   assert.equal((await c('GET', path)).status, 404);
 });
