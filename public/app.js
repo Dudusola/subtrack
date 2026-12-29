@@ -20,9 +20,13 @@ async function api(method, path, data) {
     headers: data === undefined ? {} : { 'content-type': 'application/json' },
     body: data === undefined ? undefined : JSON.stringify(data),
   });
-  const body = res.status === 204 ? null : await res.json().catch(() => null);
+  if (res.status === 204) return null;
+  let body;
+  try { body = await res.json(); }
+  catch {
+    throw Object.assign(new Error('Unexpected server response. Try again.'), { status: res.status });
+  }
   if (!res.ok) throw Object.assign(new Error(body?.error || 'Network problem. Try again.'), { status: res.status });
-  if (res.status !== 204 && body === null) throw new Error('Unexpected server response. Try again.');
   return body;
 }
 
