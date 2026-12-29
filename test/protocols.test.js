@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
 import { imapScan } from '../imap.js';
-import { smtp } from '../mailer.js';
+import { smtp, brevo } from '../mailer.js';
 import { parseMessage } from '../mime.js';
 
 function fakeServer(onLine, greeting) {
@@ -88,4 +88,24 @@ test('SMTP: authenticates, sends and dot-stuffs the message', async (t) => {
   const msg = parseMessage(Buffer.from(unstuffed, 'utf8').toString('latin1'));
   assert.equal(msg.subject, 'Hello ₦');
   assert.match(msg.text, /\.starts with a dot/);
+});
+
+test('HTTPS email: sends text and HTML using verified sender without SMTP', async () => {
+  const send = brevo({ apiKey: 'fake-key', from: 'Subtrack <sender@example.test>', fetchImpl: async (url, options) => {
+    assert.equal(url, 'https://api.brevo.com/v3/smtp/email');
+    assert.equal(options.method, 'POST');
+    assert.equal(options.headers['api-key'], 'fake-key');
+    assert.deepEqual(JSON.parse(options.body), {
+      sender: { email: 'sender@example.test', name: 'Subtrack' },
+      to: [{ email: 'recipient@example.test' }], subject: 'Test', textContent: 'Plain', htmlContent: '<p>HTML</p>',
+    });
+    return { ok: true, status: 201 };
+  } });
+  await send({ to: 'recipient@example.test', subject: 'Test', text: 'Plain', html: '<p>HTML</p>' });
+});
+
+test('HTTPS email: rejects invalid configuration and failed provider response', async () => {
+  assert.throws(() => brevo({ apiKey: 'fake-key', from: 'invalid' }), /verified MAIL_FROM/);
+  const send = brevo({ apiKey: 'fake-key', from: 'sender@example.test', fetchImpl: async () => ({ ok: false, status: 403 }) });
+  await assert.rejects(send({ to: 'recipient@example.test', subject: 'Test', text: 'Plain', html: '<p>HTML</p>' }), /HTTP 403/);
 });
