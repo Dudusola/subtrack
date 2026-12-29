@@ -32,7 +32,7 @@ Subtrack reads your receipt emails, works out what you subscribe to, how much it
 - **Price changes.** When a rescan finds a new price for something you track, one tick updates it.
 - **Accounts.** Sign-up and sign-in, password reset by email, and deleting your account erases everything.
 - **Dashboard.** Your real monthly spend (currencies kept separate, never converted), the next 30 days as a timeline, and a 12-month projection.
-- **Calendar feed.** A private `.ics` link for Google, Apple or Outlook calendars.
+- **Calendar feed.** A private, stable `.ics` feed for Google, Apple or Outlook calendars. Choose a calendar in settings to copy the link and open setup; subscribe once, then renewals update on the calendar provider’s own refresh schedule. Notification support varies by client.
 - **Installable** on phones and desktops, with dark mode and offline loading. There's also JSON backup and restore.
 
 ## Deploy it for free
@@ -129,12 +129,12 @@ There are no npm dependencies. Everything uses Node's standard library, and the 
 npm test
 ```
 
-37 tests on Node's built-in runner. They cover:
+40 tests on Node's built-in runner. They cover:
 - demo data isolation and sample inbox review
 - ungrouped receipt amounts and paid-total selection
 - the IMAP and SMTP conversations, run against fake mail servers, and HTTPS mail transport using a mock provider
 - the Turso protocol, run against a fake Turso server
-- receipt decoding and amount picking, and month-end and leap-year renewals
+- receipt decoding and amount picking, cautious recurrence detection, duplicate matching, and month-end and leap-year renewals
 - account isolation and password reset
 - reminder de-duplication and trial wording
 - the proxy-aware rate limits and cross-site request rejection

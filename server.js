@@ -368,9 +368,11 @@ export function createApp({
 
   async function calendar(req, res, url) {
     const t = /^\/cal\/([\w-]+)\.ics$/.exec(url.pathname)?.[1];
-    const user = t && (await db.get('select id from users where cal_token = ?', t));
+    const user = t && (await db.get('select id, remind_days from users where cal_token = ?', t));
     if (!user) throw new HttpError(404, 'Not found.');
-    const remind = Math.min(30, Math.max(0, Number(url.searchParams.get('remind')) || 3));
+    // New links keep a stable URL; legacy query links retain their chosen timing.
+    const override = url.searchParams.get('remind');
+    const remind = override !== null && [1, 3, 7].includes(Number(override)) ? Number(override) : (user.remind_days || 3);
     res.writeHead(200, { 'content-type': 'text/calendar; charset=utf-8', 'cache-control': 'no-store' }).end(toICS(await subsOf(user.id), remind));
   }
 

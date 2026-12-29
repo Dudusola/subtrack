@@ -4,6 +4,8 @@ import { daysUntil } from './public/core.js';
 
 const RECEIPT = /\b(receipt|invoice|subscription|renew(al|s|ed)?|payment|charged|billed|billing|membership|your plan|trial)\b/i;
 const NOISE = /\b(shipped|delivered|delivery|refund(ed)?|password|verify|verification|sign[- ]?in|security alert|webinar|newsletter|% off|sale ends|order #?\d+ (has )?shipped)\b/i;
+// Generic payments matching a calendar interval are not proof of a subscription.
+const EXPLICIT_RENEWAL = /\b(subscription|renew(?:al|s|ed|ing)?|membership|auto[- ]?renew|recurring (?:payment|charge|billing)|billed every|charged every)\b/i;
 const RECURRING = /\b(subscription|renew(al|s|ed)?|membership|plan|monthly|annual|yearly|per month|per year|auto-?pay)\b/i;
 const CODES = 'USD|EUR|GBP|NGN|INR|CAD|AUD|JPY|ZAR|KES|GHS|BRL|MXN';
 const SYMBOLS = { $: 'USD', US$: 'USD', CA$: 'CAD', A$: 'AUD', '€': 'EUR', '£': 'GBP', '₦': 'NGN', '₹': 'INR', '¥': 'JPY' };
@@ -68,11 +70,14 @@ export function detect(messages) {
     if (!RECEIPT.test(text) || NOISE.test(text)) continue;
     const { key, name } = merchant(msg.from);
     if (!key) continue;
-    const g = groups.get(key) || { key, name, charges: [], text: '' };
+    // A provider can sell several distinct products; identify explicit ChatGPT plan names.
+    const product = key === 'openai.com' && /\bChatGPT (?:Plus|Pro|Go|Business|Team)\b/i.exec(text)?.[0];
+    const groupKey = product ? key + ':' + product.toLowerCase() : key;
+    const g = groups.get(groupKey) || { key: groupKey, name: product || name, charges: [], text: '' };
     const amount = parseAmount(text);
     if (amount) g.charges.push({ ...amount, date: msg.date, subject: msg.subject });
     g.text += ' ' + text;
-    groups.set(key, g);
+    groups.set(groupKey, g);
   }
 
   const found = [];
@@ -83,10 +88,12 @@ export function detect(messages) {
     const dates = g.charges.map((c) => c.date).filter((d, i, all) => i === 0 || daysUntil(d, all[i - 1]) > 3);
     const last = g.charges.at(-1);
     let cycle = cycleFromGaps(dates);
-    let confidence = 'high';
+    const explicit = EXPLICIT_RENEWAL.test(g.text);
+    // A two-date gap is weak evidence, and even many ordinary payments can coincide.
+    let confidence = explicit ? (dates.length >= 3 ? 'high' : 'medium') : 'low';
     if (!cycle) {
       cycle = cycleFromText(g.text);
-      confidence = 'medium';
+      confidence = explicit ? 'medium' : 'low';
     }
     if (!cycle && RECURRING.test(g.text)) {
       cycle = 'monthly';
