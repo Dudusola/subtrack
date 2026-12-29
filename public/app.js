@@ -7,6 +7,9 @@ const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const isDemo = new URLSearchParams(location.search).get('demo') === '1';
 const demo = isDemo ? createDemo(today()) : null;
 const state = { me: null, subs: [], scan: null, editing: null, pendingDelete: null };
+let deleteTimer;
+const deletingIds = new Set();
+const deleteRequests = new Set();
 
 // Auto-escaping template: interpolations are text unless they're another html`` result.
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -17,6 +20,7 @@ async function api(method, path, data) {
   if (demo) return demo.request(method, path, data);
   const res = await fetch(path, {
     method,
+    keepalive: method === 'DELETE',
     headers: data === undefined ? {} : { 'content-type': 'application/json' },
     body: data === undefined ? undefined : JSON.stringify(data),
   });
@@ -86,7 +90,7 @@ function heroView(subs, now) {
 // "Spotify" from a receipt matches "Spotify Premium" you already track.
 function trackedMatch(name, currency) {
   const n = name.toLowerCase();
-  return state.subs.find((s) => { const t = s.name.toLowerCase(); return s.currency === currency && (t.includes(n) || n.includes(t)); });
+  return state.subs.find((s) => { const t = s.name.toLowerCase(); return s.id !== state.pendingDelete && !deletingIds.has(s.id) && s.currency === currency && (t.includes(n) || n.includes(t)); });
 }
 
 function reviewView(scan) {
@@ -240,7 +244,7 @@ function render() {
   $('nav-settings').hidden = isDemo;
   $('nav-scan').textContent = isDemo ? 'Sample scan' : 'Scan inbox';
   const now = today();
-  const subs = state.subs.filter((s) => s.id !== state.pendingDelete);
+  const subs = state.subs.filter((s) => s.id !== state.pendingDelete && !deletingIds.has(s.id));
   const view = subs.length
     ? html`${heroView(subs, now)}${reviewView(state.scan)}${nextMonthView(subs, now)}${yearView(subs, now)}${listView(subs, now)}`
     : html`${reviewView(state.scan)}${emptyView()}`;
@@ -299,6 +303,7 @@ $('edit-form').addEventListener('submit', async (e) => {
   }
   busy($('edit-submit'), true);
   try {
+    await commitPendingDelete();
     state.subs = await api(state.editing ? 'PUT' : 'POST', state.editing ? `/api/subs/${state.editing}` : '/api/subs', data);
     $('edit-dialog').close();
     render();
@@ -309,26 +314,45 @@ $('edit-form').addEventListener('submit', async (e) => {
   }
 });
 
-// Optimistic delete with Undo: the row disappears now, the request waits out the undo window.
+// Optimistic delete with Undo. A request already started survives a page reload.
 $('edit-delete').addEventListener('click', () => {
   const id = state.editing;
   const sub = state.subs.find((s) => s.id === id);
+  if (!sub) return;
   $('edit-dialog').close();
   commitPendingDelete();
   state.pendingDelete = id;
   render();
-  const timer = setTimeout(commitPendingDelete, 6000);
-  toast(`Deleted ${sub.name}.`, { label: 'Undo', run: () => { clearTimeout(timer); state.pendingDelete = null; render(); } });
+  deleteTimer = setTimeout(() => commitPendingDelete(id), 6000);
+  toast(`Deleting ${sub.name}.`, { label: 'Undo', run: () => {
+    if (state.pendingDelete !== id) return;
+    clearTimeout(deleteTimer);
+    state.pendingDelete = null;
+    render();
+  } });
 });
 
-async function commitPendingDelete() {
+function commitPendingDelete(expectedId = state.pendingDelete) {
   const id = state.pendingDelete;
-  if (!id) return;
-  state.pendingDelete = null;
-  try { state.subs = await api('DELETE', `/api/subs/${id}`, {}); } catch (err) { toast(`Couldn’t delete: ${err.message}`); }
-  render();
+  if (id && id === expectedId) {
+    clearTimeout(deleteTimer);
+    state.pendingDelete = null;
+    deletingIds.add(id);
+    const request = api('DELETE', `/api/subs/${id}`, {}).then(() => {
+      // Only remove this row: another mutation might have changed the list.
+      state.subs = state.subs.filter((s) => s.id !== id);
+    }).catch((err) => {
+      toast(`Couldn’t delete: ${err.message}`);
+    }).finally(() => {
+      deletingIds.delete(id);
+      deleteRequests.delete(request);
+      render();
+    });
+    deleteRequests.add(request);
+  }
+  return Promise.all([...deleteRequests]);
 }
-addEventListener('pagehide', commitPendingDelete);
+addEventListener('pagehide', () => commitPendingDelete());
 
 $('dash').addEventListener('click', async (e) => {
   const action = e.target.closest('[data-action]')?.dataset.action;
@@ -357,6 +381,7 @@ $('dash').addEventListener('submit', async (e) => {
   const adds = picks.filter((f) => !trackedMatch(f.name, f.currency));
   busy($('review-submit'), true);
   try {
+    await commitPendingDelete();
     for (const [f, s] of updates) state.subs = await api('PUT', `/api/subs/${s.id}`, { ...s, price: f.price });
     if (adds.length) state.subs = await api('POST', '/api/subs', adds);
     await api('DELETE', '/api/scan', {});
@@ -467,6 +492,7 @@ $('import-file').addEventListener('change', async (e) => {
   try {
     const list = validSubs(JSON.parse(await e.target.files[0].text()));
     if (!list.length) throw new Error('No valid subscriptions in that file.');
+    await commitPendingDelete();
     state.subs = await api('POST', '/api/subs', list);
     render();
     toast(`Imported ${list.length}.`);
