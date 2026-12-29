@@ -260,3 +260,17 @@ dialog form { display: grid; gap: var(--space-md); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
 }
+
+/* Portfolio preview and dashboard refinements */
+.demo-invite { border-top: 1px solid var(--color-line); padding-top: var(--space-lg); display: grid; gap: var(--space-sm); }
+.demo-invite .muted { font-size: var(--text-sm); }
+.demo-invite .btn { text-decoration: none; }
+.demo-banner { max-width: 1008px; margin: var(--space-xl) auto 0; padding: 14px 18px; display: flex; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid var(--color-line); border-radius: var(--radius-md); background: var(--color-surface); }
+.demo-banner strong, .demo-banner span { display: block; }
+.demo-banner span { font-size: var(--text-sm); color: var(--color-ink-2); }
+.demo-banner a { flex-shrink: 0; text-decoration: none; }
+.hero .figure { font-size: clamp(3rem, 8vw, 6rem); }
+.hero { padding: var(--space-2xl) var(--space-lg); margin: var(--space-xl) 0; border: 1px solid var(--color-line); border-radius: var(--radius-lg); background: var(--color-surface); }
+.hero h1 { max-width: none; }
+@media (max-width: 1040px) { .demo-banner { margin-inline: var(--space-md); } }
+@media (max-width: 480px) { .hero { padding: var(--space-lg); } .demo-banner { align-items: flex-start; } }
