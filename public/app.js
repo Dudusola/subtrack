@@ -1,5 +1,5 @@
 import { createDemo } from './demo.js';
-import { nextRenewal, daysUntil, totals, money, upcoming, projection, addDays, validSubs, monthlyCost } from './core.js';
+import { nextRenewal, daysUntil, totals, money, upcoming, projection, addDays, validSubs, monthlyCost, matchTrackedSubscription } from './core.js';
 
 const $ = (id) => document.getElementById(id);
 const today = () => new Date().toLocaleDateString('en-CA'); // local YYYY-MM-DD
@@ -87,10 +87,8 @@ function heroView(subs, now) {
     </section>`;
 }
 
-// "Spotify" from a receipt matches "Spotify Premium" you already track.
-function trackedMatch(name, currency) {
-  const n = name.toLowerCase();
-  return state.subs.find((s) => { const t = s.name.toLowerCase(); return s.id !== state.pendingDelete && !deletingIds.has(s.id) && s.currency === currency && (t.includes(n) || n.includes(t)); });
+function trackedMatch(candidate) {
+  return matchTrackedSubscription(state.subs.filter((s) => s.id !== state.pendingDelete && !deletingIds.has(s.id)), candidate);
 }
 
 function reviewView(scan) {
@@ -101,15 +99,15 @@ function reviewView(scan) {
       <div class="review">
         <div class="section-head">
           <h2 id="review-title">${items.length ? `Found ${items.length} in your inbox` : 'Nothing recurring found'}</h2>
-          <p class="muted">Checked ${scan.scanned} billing emails from the last 13 months.</p>
+          <p class="muted">Checked ${scan.scanned} billing emails from the last 13 months. Select only subscriptions you recognise; ordinary payments can appear here.</p>
         </div>
         ${items.length ? html`
           <form id="review-form">
             <ul class="review-list">
               ${items.map((f, i) => {
-                const existing = trackedMatch(f.name, f.currency);
+                const existing = trackedMatch(f);
                 const changed = existing && existing.currency === f.currency && Math.abs(existing.price - f.price) >= 0.01;
-                const ticked = changed || (!existing && f.confidence !== 'low');
+                const ticked = false; // candidates are suggestions, never opt users into tracking
                 const disabled = existing && !changed;
                 return html`<li><label>
                   <input type="checkbox" name="pick" value="${i}" ${{ __html: ticked ? 'checked' : '' }} ${{ __html: disabled ? 'disabled' : '' }}>
@@ -117,7 +115,7 @@ function reviewView(scan) {
                   <span class="tnum">${money(f.price, f.currency)}${PER[f.cycle]}</span>
                   <span class="evidence">${changed
                     ? html`<span class="chip chip-change">Price changed</span> You track it at ${money(existing.price, existing.currency)}. Tick to update.`
-                    : html`${f.receipts} ${f.receipts === 1 ? 'receipt' : 'receipts'}, last on ${shortDate(f.start)} · <span class="chip ${f.confidence === 'high' ? 'chip-high' : ''}">${f.confidence === 'high' ? 'Repeats on schedule' : f.confidence === 'medium' ? 'Says it renews' : 'Guess: check it'}</span>${existing ? ' · already tracked' : ''}`}</span>
+                    : html`${f.receipts} ${f.receipts === 1 ? 'receipt' : 'receipts'}, last on ${shortDate(f.start)} · <span class="chip ${f.confidence === 'high' ? 'chip-high' : ''}">${f.confidence === 'high' ? 'Likely recurring' : f.confidence === 'medium' ? 'Possible recurring' : 'Uncertain: check it'}</span>${existing ? ' · already tracked' : ''}`}</span>
                 </label></li>`;
               })}
             </ul>
@@ -401,8 +399,8 @@ $('dash').addEventListener('submit', async (e) => {
   const picks = [...new FormData(e.target).getAll('pick')].map((i) => state.scan.found[i]);
   if (!picks.length) return toast('Tick at least one to track.');
   // A ticked price change updates the tracked one; everything else is added.
-  const updates = picks.map((f) => [f, trackedMatch(f.name, f.currency)]).filter(([f, s]) => s && s.currency === f.currency && Math.abs(s.price - f.price) >= 0.01);
-  const adds = picks.filter((f) => !trackedMatch(f.name, f.currency));
+  const updates = picks.map((f) => [f, trackedMatch(f)]).filter(([f, s]) => s && s.currency === f.currency && Math.abs(s.price - f.price) >= 0.01);
+  const adds = picks.filter((f) => !trackedMatch(f));
   busy($('review-submit'), true);
   try {
     await commitPendingDelete();
@@ -464,23 +462,33 @@ for (const b of document.querySelectorAll('[data-close]')) b.addEventListener('c
 
 /* ── Settings ───────────────────────────────────────────────── */
 
-function calUrl() {
-  return `${state.me.calendarUrl}?remind=${$('cal-remind').value}`;
-}
+function calUrl() { return state.me.calendarUrl; }
 function openSettings() {
   $('mail-settings').hidden = !state.me.mail;
   $('mail-on').checked = state.me.emailReminders;
   $('mail-days').value = String(state.me.remindDays);
   $('cal-url').value = calUrl();
+  $('cal-remind').value = String(state.me.remindDays);
   $('settings-email').textContent = `Signed in as ${state.me.email}`;
   $('delete-error').textContent = '';
   $('delete-form').reset();
   $('settings-dialog').showModal();
 }
-$('cal-remind').addEventListener('change', () => { $('cal-url').value = calUrl(); });
+$('cal-remind').addEventListener('change', async () => {
+  busy($('cal-remind'), true);
+  try {
+    state.me = await api('PATCH', '/api/me', { remindDays: Number($('cal-remind').value) });
+    $('mail-days').value = String(state.me.remindDays);
+    toast('Reminder timing saved. Your calendar link stays the same.');
+  } catch (err) {
+    $('cal-remind').value = String(state.me.remindDays);
+    toast(`Couldn’t save: ${err.message}`);
+  } finally { busy($('cal-remind'), false); }
+});
 async function saveMailSettings() {
   try {
     state.me = await api('PATCH', '/api/me', { emailReminders: $('mail-on').checked, remindDays: Number($('mail-days').value) });
+    $('cal-remind').value = String(state.me.remindDays);
   } catch (err) {
     toast(`Couldn’t save: ${err.message}`);
     $('mail-on').checked = state.me.emailReminders;
@@ -493,6 +501,16 @@ $('cal-copy').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText($('cal-url').value); $('cal-copy').textContent = 'Copied'; } catch { $('cal-url').select(); }
   setTimeout(() => { $('cal-copy').textContent = 'Copy'; }, 1500);
 });
+for (const link of document.querySelectorAll('[data-calendar-setup]')) {
+  link.addEventListener('click', () => {
+    // The link opens provider setup, never sending the private feed URL in the address.
+    if (!navigator.clipboard) { toast('Copy the link manually using the Copy button.'); return; }
+    navigator.clipboard.writeText(calUrl()).then(
+      () => toast('Calendar link copied. Paste it in the calendar subscription setup.'),
+      () => toast('Copy the link manually using the Copy button.')
+    );
+  });
+}
 $('cal-reset').addEventListener('click', async () => {
   busy($('cal-reset'), true);
   try {

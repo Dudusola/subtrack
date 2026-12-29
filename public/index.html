@@ -120,12 +120,19 @@
     </section>
     <section class="settings-group">
       <h3>Calendar reminders</h3>
-      <p>Subscribe to this link in Google Calendar, Apple Calendar or Outlook. It updates on its own as you add or remove subscriptions.</p>
+      <p>Connect your calendar once. Your renewals update automatically as you add, edit or remove subscriptions. Calendar apps may refresh on their own schedule.</p>
+      <label class="field"><span>Alert me</span><select id="cal-remind"><option value="1">1 day before</option><option value="3" selected>3 days before</option><option value="7">7 days before</option></select></label>
+      <div class="row">
+        <a class="btn btn-accent btn-sm" data-calendar-setup href="https://calendar.google.com/calendar/u/0/r/settings/addbyurl" target="_blank" rel="noopener noreferrer">Google Calendar</a>
+        <a class="btn btn-outline btn-sm" data-calendar-setup href="https://outlook.live.com/calendar/" target="_blank" rel="noopener noreferrer">Outlook</a>
+        <a class="btn btn-outline btn-sm" data-calendar-setup href="https://support.apple.com/guide/calendar/subscribe-to-calendars-icl1022/mac" target="_blank" rel="noopener noreferrer">Apple Calendar</a>
+      </div>
+      <p class="fine">Choose your calendar to copy the link and open setup. Paste it into From URL / Subscribe from web, then confirm. Notification support depends on the calendar app.</p>
       <div class="row">
         <input id="cal-url" readonly aria-label="Calendar link">
         <button class="btn btn-outline btn-sm" type="button" id="cal-copy">Copy</button>
       </div>
-      <label class="field"><span>Alert me</span><select id="cal-remind"><option value="1">1 day before</option><option value="3" selected>3 days before</option><option value="7">7 days before</option></select></label>
+      <p class="fine">Keep this private link secret. Changing reminder timing does not change the new feed link. Existing links with ?remind= retain their old timing.</p>
       <div class="row"><button class="btn btn-ghost btn-sm" type="button" id="cal-reset">Make a new link</button><span class="fine">The old link stops working.</span></div>
     </section>
     <section class="settings-group">

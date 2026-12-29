@@ -119,3 +119,27 @@ export function validSubs(data) {
     trial: s.trial === true || s.trial === 1, // start = the day the trial turns into a paid plan
   }));
 }
+
+
+// Match a scanned merchant to an existing entry conservatively. OpenAI is a
+// provider, not a plan: only treat it as a ChatGPT alias when charge details agree.
+export function matchTrackedSubscription(subscriptions, candidate) {
+  const norm = (name) => String(name).toLowerCase().trim().replace(/[^a-z0-9]+/g, ' ').trim();
+  const name = norm(candidate.name);
+  if (!name) return null;
+  const sameCurrency = subscriptions.filter((s) => s.currency === candidate.currency);
+  const exact = sameCurrency.filter((s) => norm(s.name) === name);
+  if (exact.length === 1) return exact[0];
+  if (exact.length > 1) return null;
+  const related = sameCurrency.filter((s) => {
+    const existing = norm(s.name);
+    if ((name === 'openai' && /^chatgpt (plus|pro|go|business|team)$/.test(existing)) ||
+        (existing === 'openai' && /^chatgpt (plus|pro|go|business|team)$/.test(name))) {
+      return s.cycle === candidate.cycle && Math.abs(s.price - candidate.price) < 0.01;
+    }
+    // Avoid matching short generic names inside unrelated words.
+    return name.length >= 4 && existing.length >= 4 &&
+      (existing.startsWith(name + ' ') || name.startsWith(existing + ' '));
+  });
+  return related.length === 1 ? related[0] : null;
+}
