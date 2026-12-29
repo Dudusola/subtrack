@@ -18,6 +18,7 @@ async function api(method, path, data) {
   });
   const body = res.status === 204 ? null : await res.json().catch(() => null);
   if (!res.ok) throw Object.assign(new Error(body?.error || 'Network problem. Try again.'), { status: res.status });
+  if (res.status !== 204 && body === null) throw new Error('Unexpected server response. Try again.');
   return body;
 }
 
@@ -217,6 +218,7 @@ function emptyView() {
 }
 
 function render() {
+  $('boot-view').hidden = true;
   if (!state.me) {
     $('dash-view').hidden = true;
     $('auth-view').hidden = false;
@@ -278,7 +280,7 @@ $('edit-form').addEventListener('submit', async (e) => {
   const data = { name: f.name.value, price: Number(f.price.value), currency: f.currency.value.trim().toUpperCase(), cycle: f.cycle.value, start: f.start.value, category: f.category.value, trial: f.trial.checked };
   for (const k of ['name', 'price', 'currency', 'start']) f[k].removeAttribute('aria-invalid');
   if (!f.price.value) f.price.setAttribute('aria-invalid', 'true');
-  if (!validSubs([data]).length) {
+  if (!f.price.value.trim() || !validSubs([data]).length) {
     for (const k of ['name', 'currency', 'start']) if (!f[k].checkValidity() || !f[k].value.trim()) f[k].setAttribute('aria-invalid', 'true');
     $('edit-error').textContent = 'Fill in a name, a price, a three-letter currency like USD, and a date.';
     return;
@@ -425,9 +427,14 @@ $('cal-copy').addEventListener('click', async () => {
   setTimeout(() => { $('cal-copy').textContent = 'Copy'; }, 1500);
 });
 $('cal-reset').addEventListener('click', async () => {
-  state.me = await api('POST', '/api/me/calendar', {});
-  $('cal-url').value = calUrl();
-  toast('New calendar link made. Re-subscribe with it.');
+  busy($('cal-reset'), true);
+  try {
+    state.me = await api('POST', '/api/me/calendar', {});
+    $('cal-url').value = calUrl();
+    toast('New calendar link made. Re-subscribe with it.');
+  } catch (err) {
+    toast(err.message);
+  } finally { busy($('cal-reset'), false); }
 });
 $('export').addEventListener('click', () => {
   const a = Object.assign(document.createElement('a'), {
@@ -452,8 +459,14 @@ $('import-file').addEventListener('change', async (e) => {
 });
 $('signout').addEventListener('click', async () => {
   await commitPendingDelete();
-  await api('POST', '/api/logout', {}).catch(() => {});
-  location.replace('/');
+  busy($('signout'), true);
+  try {
+    await api('POST', '/api/logout', {});
+    location.replace('/');
+  } catch (err) {
+    toast('Could not sign out. Try again.');
+    busy($('signout'), false);
+  }
 });
 $('delete-form').addEventListener('submit', async (e) => {
   e.preventDefault();
@@ -543,14 +556,29 @@ async function load() {
 
 const scanResult = new URLSearchParams(location.search).get('scan');
 if (scanResult) history.replaceState(null, '', '/');
-try {
-  state.me = await api('GET', '/api/me');
-  await load();
-  if (scanResult === 'failed') toast('The Gmail scan didn’t finish. Try again.');
-  if (scanResult === 'cancelled') toast('Gmail access was cancelled. Nothing was read.');
-} catch {
-  render();
-  if (resetToken) showPanel('reset-form');
+async function boot() {
+  $('boot-view').hidden = false;
+  $('auth-view').hidden = true;
+  $('dash-view').hidden = true;
+  $('boot-status').textContent = 'Connecting to Subtrack…';
+  $('boot-retry').hidden = true;
+  try {
+    state.me = await api('GET', '/api/me');
+    await load();
+    if (scanResult === 'failed') toast('The Gmail scan didn’t finish. Try again.');
+    if (scanResult === 'cancelled') toast('Gmail access was cancelled. Nothing was read.');
+  } catch (err) {
+    state.me = null;
+    if (err.status === 401) {
+      render();
+      if (resetToken) showPanel('reset-form');
+    } else {
+      $('boot-status').textContent = 'Could not connect to Subtrack. If the server is waking up, give it a moment and try again.';
+      $('boot-retry').hidden = false;
+    }
+  }
 }
+$('boot-retry').addEventListener('click', boot);
+await boot();
 
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
