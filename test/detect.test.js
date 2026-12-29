@@ -42,3 +42,15 @@ test('detects monthly and yearly subscriptions from receipt history', () => {
 test('a single receipt without recurring language is not a subscription', () => {
   assert.deepEqual(detect([mail('Uber <uber@uber.com>', 'Your trip receipt', '2026-10-01', 'Total $12.00')]), []);
 });
+
+test('does not truncate ungrouped four-digit or larger prices', () => {
+  assert.deepEqual(parseAmount('Total charged ₦4400.00'), { price: 4400, currency: 'NGN' });
+  assert.deepEqual(parseAmount('Total: USD 12500.00'), { price: 12500, currency: 'USD' });
+  assert.deepEqual(parseAmount('Payment of $12.50.'), { price: 12.5, currency: 'USD' });
+  assert.deepEqual(parseAmount('Total $1,234.56'), { price: 1234.56, currency: 'USD' });
+});
+test('paid amount outranks a balance due and receipt tax', () => {
+  assert.deepEqual(parseAmount('Amount due $100.00 Amount paid $90.00'), { price: 90, currency: 'USD' });
+  assert.deepEqual(parseAmount('Subtotal $100.00 Tax $10.00 Total $110.00'), { price: 110, currency: 'USD' });
+  assert.equal(parseAmount('Tax $10.00'), null);
+});
