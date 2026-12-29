@@ -75,3 +75,22 @@ export function smtp({ host, port = 465, user, pass, from, connect = () => tls.c
     }
   };
 }
+
+// HTTPS transactional transport for hosts that block outbound SMTP.
+export function brevo({ apiKey, from, fetchImpl = fetch }) {
+  const match = /^\s*(.*?)\s*<([^<>]+)>\s*$/.exec(from || '');
+  const email = (match ? match[2] : from || '').trim();
+  if (!apiKey || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email)) {
+    throw new Error('Configure BREVO_API_KEY and a verified MAIL_FROM address.');
+  }
+  const sender = { email, ...(match?.[1] ? { name: match[1].trim() } : {}) };
+  return async function sendMail(mail) {
+    const response = await fetchImpl('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: { 'api-key': apiKey, 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({ sender, to: [{ email: mail.to }], subject: mail.subject, textContent: mail.text, htmlContent: mail.html }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!response.ok) throw new Error(`Email provider rejected the message (HTTP ${response.status}).`);
+  };
+}

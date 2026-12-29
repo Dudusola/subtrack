@@ -10,7 +10,7 @@
 
 The demo works without an account or mailbox. It uses sample subscriptions and a simulated receipt review; all changes are discarded on refresh or exit.
 
-Subtrack reads your receipt emails, works out what you subscribe to, how much it costs and when it renews, and reminds you before each charge or before a free trial turns into a paid one. It's free, open source, and runs entirely on free services.
+Subtrack reads your receipt emails, works out what you subscribe to, how much it costs and when it renews, and reminds you before each charge or before a free trial turns into a paid one. It's open source and can be hosted on free services. Sending email requires a configured transactional mail provider; subscription tracking and calendar reminders do not.
 
 ![Subtrack dashboard](docs/desktop.jpg)
 
@@ -43,15 +43,15 @@ Everything below has a free tier.
 | --- | --- | --- |
 | App | [Render](https://render.com) free web service | Runs the Node server |
 | Database | [Turso](https://turso.tech) free plan | Free Render services have no disk, so data lives here |
-| Email | Gmail with an app password | Reminders and password resets, up to 500 a day |
+| Email (optional) | Transactional HTTPS email API (Brevo) | Reminders and password resets, subject to provider limits |
 | Daily job | GitHub Actions (this repo) | Sends reminders every morning and wakes the sleeping app |
 
 1. **Database.** Sign up at turso.tech, create a database, then copy its URL (`libsql://…`) and an auth token.
-2. **Email.** On the Gmail account that will send the reminders, turn on 2-Step Verification. Then create an app password at [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords).
+2. **Email (optional).** Configure a verified sender and transactional API credentials. Free Render blocks outgoing SMTP ports; use the supported HTTPS transport instead ([Render outbound connection limits](https://render.com/docs/outbound-connections)). Without mail credentials, email reminders and password reset are unavailable.
 3. **App.** Fork this repo. On Render choose **New → Blueprint** and pick your fork; `render.yaml` sets everything up. Fill in:
    - `BASE_URL`: your Render URL, e.g. `https://subtrack-xyz.onrender.com`
    - `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`
-   - `SMTP_USER`: your Gmail address. `SMTP_PASS`: the app password. `MAIL_FROM`: `Subtrack <you@gmail.com>`
+   - `BREVO_API_KEY`: transactional API credential. `MAIL_FROM`: a verified sender, e.g. `Subtrack <sender@example.com>`. Leave the API key unset to operate without outgoing email.
 4. **Daily reminders.** Copy the generated `CRON_SECRET` from Render. In your fork, go to **Settings → Secrets and variables → Actions** and add two secrets: `APP_URL` (your Render URL) and `CRON_SECRET`. Run the *Daily reminders* workflow once by hand to check it works.
 
 Free Render apps sleep after 15 minutes without visitors, so the first visit after a quiet spell takes about a minute. GitHub pauses scheduled workflows in repos with no activity for 60 days; one click re-enables them.
@@ -93,7 +93,8 @@ docker run -p 3000:3000 -v subtrack-data:/data -e BASE_URL=http://localhost:3000
 | `PORT` | Port to listen on (default `3000`) |
 | `DATABASE_PATH` | Local SQLite file (default `subtrack.db`), used when Turso isn't set |
 | `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | Use a free Turso database instead of a local file |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Outgoing email over TLS on port 465. `SMTP_HOST=console` prints emails instead |
+| `BREVO_API_KEY`, `MAIL_FROM` | Optional HTTPS email delivery with a verified sender. Use on free Render. |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM` | Optional outgoing SMTP over TLS on port 465, for hosts that allow SMTP. `SMTP_HOST=console` prints emails locally. |
 | `CRON_SECRET` | Protects `POST /api/cron/reminders` |
 | `TRUST_PROXY` | Set to `1` behind Render, Railway, Fly or nginx, so rate limits see each visitor's real IP address |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Optional Google sign-in for scanning |
@@ -107,7 +108,7 @@ There are no npm dependencies. Everything uses Node's standard library, and the 
 | `server.js` | The HTTP server and JSON API: auth, sessions, password reset, subscriptions, scans, reminders, the calendar feed |
 | `db.js` | One async interface over `node:sqlite` or Turso's HTTP API, with all-or-nothing batches on both |
 | `imap.js` | A small IMAP client: logs in with an app password, searches billing mail, fetches it without marking it read |
-| `mailer.js` | A small SMTP client for reminder and reset emails |
+| `mailer.js` | SMTP and HTTPS transports for reminder and reset emails |
 | `mime.js` | Decodes receipts: multipart, base64, quoted-printable, encoded headers, HTML to text |
 | `detect.js` | Turns receipts into subscriptions: the amount charged, merchant grouping, cycle from charge gaps |
 | `gmail.js` | The optional Google OAuth scan, with the token revoked afterwards |
@@ -128,10 +129,10 @@ There are no npm dependencies. Everything uses Node's standard library, and the 
 npm test
 ```
 
-35 tests on Node's built-in runner. They cover:
+37 tests on Node's built-in runner. They cover:
 - demo data isolation and sample inbox review
 - ungrouped receipt amounts and paid-total selection
-- the IMAP and SMTP conversations, run against fake mail servers
+- the IMAP and SMTP conversations, run against fake mail servers, and HTTPS mail transport using a mock provider
 - the Turso protocol, run against a fake Turso server
 - receipt decoding and amount picking, and month-end and leap-year renewals
 - account isolation and password reset

@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { toICS, validSubs, upcoming, money, daysUntil } from './public/core.js';
 import { detect } from './detect.js';
 import { openDb } from './db.js';
-import { smtp } from './mailer.js';
+import { smtp, brevo } from './mailer.js';
 import { imapScan as realImapScan } from './imap.js';
 import * as gmail from './gmail.js';
 
@@ -417,7 +417,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     googleClientSecret: env.GOOGLE_CLIENT_SECRET,
     sendMail:
       env.SMTP_HOST === 'console' ? async (m) => console.log(`\n--- email to ${m.to}: ${m.subject}\n${m.text}\n---`) // local development
-      : env.SMTP_HOST ? smtp({ host: env.SMTP_HOST, port: Number(env.SMTP_PORT) || 465, user: env.SMTP_USER, pass: env.SMTP_PASS, from: env.MAIL_FROM })
+      : env.BREVO_API_KEY ? brevo({ apiKey: env.BREVO_API_KEY, from: env.MAIL_FROM })
+      : env.SMTP_HOST && env.SMTP_USER && env.SMTP_PASS ? smtp({ host: env.SMTP_HOST, port: Number(env.SMTP_PORT) || 465, user: env.SMTP_USER, pass: env.SMTP_PASS, from: env.MAIL_FROM })
       : null,
     cronSecret: env.CRON_SECRET,
     trustProxy: env.TRUST_PROXY === '1' || env.TRUST_PROXY === 'true',
